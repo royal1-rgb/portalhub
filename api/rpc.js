@@ -184,13 +184,22 @@ async function route(d, ip, ctx) {
       await q('UPDATE fshare SET lat = $2, lng = $3, acc = $4, ts = $5 WHERE uid = $1', [uid, lat, lng, isFinite(acc) ? acc : null, t]);
       return { type: 'noop' };
     }
+    case 'fsallow': { // daftar teman yang boleh melihat lokasiku (tersimpan walau tombol dimatikan)
+      const db = await getDb(true);
+      const ids = [...new Set((Array.isArray(d.ids) ? d.ids : []).map(String))].filter(i => i !== uid && db.users[i]).slice(0, 500);
+      await q('INSERT INTO fallow (uid, ids) VALUES ($1, $2) ON CONFLICT (uid) DO UPDATE SET ids = EXCLUDED.ids', [uid, ids]);
+      return { type: 'noop' };
+    }
     case 'fslist': {
       const db = await getDb(true);
       const ttl = Number(process.env.FS_TTL_HOURS) || 0; // 0 = share nyala terus selama tombol nyala (tanpa batas jam); isi env FS_TTL_HOURS untuk kedaluwarsa otomatis
       if (ttl > 0) await q('DELETE FROM fshare WHERE ts < $1', [t - 36e5 * ttl]);
       const rows = (await q('SELECT uid, lat, lng, acc, ts FROM fshare')).rows;
-      if (!rows.some(r => r.uid === uid)) return { type: 'fslist', on: false, now: t, list: [] }; // tombol mati: tidak melihat siapa pun
-      return { type: 'fslist', on: true, now: t, list: rows.filter(r => r.lat != null && db.users[r.uid]).map(r => ({ uid: r.uid, me: r.uid === uid, name: db.users[r.uid].name, title: db.users[r.uid].title, lat: r.lat, lng: r.lng, acc: r.acc == null ? null : Number(r.acc), ts: Number(r.ts) })) };
+      const allow = {}; for (const r of (await q('SELECT uid, ids FROM fallow')).rows) allow[r.uid] = r.ids || [];
+      const mine = (allow[uid] || []).filter(i => db.users[i]);
+      if (!rows.some(r => r.uid === uid)) return { type: 'fslist', on: false, now: t, list: [], allow: mine }; // tombol mati: tidak melihat siapa pun
+      // aku melihat posisi seseorang hanya jika dia sedang share DAN memilihku di daftarnya
+      return { type: 'fslist', on: true, now: t, allow: mine, list: rows.filter(r => r.lat != null && db.users[r.uid] && (r.uid === uid || (allow[r.uid] || []).includes(uid))).map(r => ({ uid: r.uid, me: r.uid === uid, name: db.users[r.uid].name, title: db.users[r.uid].title, lat: r.lat, lng: r.lng, acc: r.acc == null ? null : Number(r.acc), ts: Number(r.ts) })) };
     }
     case 'checkin': case 'checkout': {
       const out = d.a === 'checkout', E = msg => ({ type: out ? 'checkout_err' : 'checkin_err', msg }), lat = Number(d.lat), lng = Number(d.lng), acc = Number(d.acc), O = L.OFFICE;
@@ -254,7 +263,7 @@ async function route(d, ip, ctx) {
           delete db.users[tg.id]; (db.deleted = db.deleted || {})[tg.id] = 1; // penanda agar tidak dibuat ulang dari employees.json
           if (db.cuti) { if (db.cuti.rows) delete db.cuti.rows[tg.id]; if (db.cuti.quotas) delete db.cuti.quotas[tg.id]; }
           await q('DELETE FROM sessions WHERE uid = $1', [tg.id]); await q('DELETE FROM presence WHERE uid = $1', [tg.id]);
-          await q('DELETE FROM reads WHERE uid = $1', [tg.id]); await q('DELETE FROM attendance WHERE uid = $1', [tg.id]); await q('DELETE FROM checkins WHERE uid = $1', [tg.id]); await q('DELETE FROM locations WHERE uid = $1', [tg.id]); await q('DELETE FROM fshare WHERE uid = $1', [tg.id]);
+          await q('DELETE FROM reads WHERE uid = $1', [tg.id]); await q('DELETE FROM attendance WHERE uid = $1', [tg.id]); await q('DELETE FROM checkins WHERE uid = $1', [tg.id]); await q('DELETE FROM locations WHERE uid = $1', [tg.id]); await q('DELETE FROM fshare WHERE uid = $1', [tg.id]); await q('DELETE FROM fallow WHERE uid = $1', [tg.id]);
           await q("DELETE FROM messages WHERE frm = $1 OR (conv LIKE 'd:%' AND strpos(conv, $1) > 0)", [tg.id]);
           return { type: 'emp_del', id: tg.id, name: tg.name, changed: 1 };
         }
