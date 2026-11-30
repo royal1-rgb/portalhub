@@ -275,7 +275,7 @@ function renderChat() {
     $('#q').oninput = e => { q = e.target.value; renderChat(); };
   }
   const un = totalUnread();
-  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Peta']];
+  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Maps']];
   $('#chips').innerHTML = chips.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${esc(k)}">${l}${k === 'unread' && un ? `<b>${un}</b>` : ''}</button>`).join('');
   const isMap = filter === 'map', fab = main.querySelector('.fab');
   $('#cbody').style.display = isMap ? 'none' : ''; $('#fpanel').style.display = isMap ? '' : 'none';
