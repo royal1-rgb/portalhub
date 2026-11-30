@@ -270,7 +270,7 @@ function renderChat() {
       <div class="sec" style="margin-top:12px"><h3 class="h">Percakapan</h3></div><div class="threads" id="threads"></div></div>
       <div id="fpanel" style="display:none"><div class="card li" style="margin-top:12px;padding:14px 20px"><span class="ic">${ic('loc', 20)}</span><div><b>Share ke teman</b><small id="fsSub"></small></div><button type="button" class="sw" id="fsTgl" role="switch" aria-checked="false" aria-label="Share ke teman"></button></div>
         <div id="fallow"></div>
-        <div id="fmapbox" class="lmap" style="margin-top:12px;height:300px;display:none"></div><div id="flist"></div></div>
+        <div id="fmapbox" class="lmap fmbox" style="margin-top:12px;display:none"></div><div id="flist"></div></div>
       <div class="fab"><button id="new">${ic('plus', 20)}Pesan Baru</button></div>`;
     $('#q').oninput = e => { q = e.target.value; renderChat(); };
   }
@@ -873,7 +873,7 @@ function annSheet() {
 // ---------- Lokasi karyawan (GPS ponsel) ----------
 // Karyawan: lokasi dikirim otomatis ±30 detik sekali HANYA pada jam kerja (08.00-16.00 WIB) dan hanya saat aplikasi terbuka; karyawan diberi tahu di Profil.
 // Admin utama: Profil › Menu Admin › Lokasi Karyawan menampilkan posisi terakhir di peta + status di kantor / di luar kantor.
-let fsAllow = new Set(), fsAllowT = null, fsOn = false, locDenied = false, fmMap = null, fmLayer = null, fmT = null, fmData = [], fmFit = true, locW = null, locPos = null, locLast = 0, locMap = null, locLayer = null, locT = null, locData = [], locFit = true;
+let faOpen = false, fsAllow = new Set(), fsAllowT = null, fsOn = false, locDenied = false, fmMap = null, fmLayer = null, fmT = null, fmData = [], fmFit = true, locW = null, locPos = null, locLast = 0, locMap = null, locLayer = null, locT = null, locData = [], locFit = true;
 const WATCH = { from: '08:00', to: '16:00' };
 const locOk = () => !!navigator.geolocation && window.isSecureContext !== false;
 const locHours = () => { const h = new Date(Date.now() + 7 * 36e5).toISOString().slice(11, 16); return h >= WATCH.from && h < WATCH.to; };
@@ -1008,11 +1008,13 @@ function faRender() {
   const box = $('#fallow'); if (!box) return;
   if (!fsOn) { box.innerHTML = ''; box.dataset.k = ''; return; }
   const us = [...users.values()].filter(u => u.id !== me).sort((a, b) => a.name.localeCompare(b.name));
-  const key = us.map(u => u.id + (fsAllow.has(u.id) ? 1 : 0)).join();
+  const sel = us.filter(u => fsAllow.has(u.id)), n = sel.length, all = us.length > 0 && n === us.length;
+  const key = faOpen + '|' + us.map(u => u.id + (fsAllow.has(u.id) ? 1 : 0)).join();
   if (box.dataset.k === key) return; box.dataset.k = key;
-  const top = box.querySelector('.fal') ? box.querySelector('.fal').scrollTop : 0, n = us.filter(u => fsAllow.has(u.id)).length, all = us.length > 0 && n === us.length;
-  box.innerHTML = `<div class="sec" style="margin:12px 0 0"><h3 class="h" style="font-size:14px">Teman yang bisa melihat (${n})</h3>${us.length ? `<button type="button" class="chip" id="faAll">${all ? 'Kosongkan' : 'Pilih semua'}</button>` : ''}</div>
-    <div class="fal">${us.map(u => `<label class="li" style="cursor:pointer">${av(u, 's')}<div><b>${esc(u.name)}</b><small>${esc(u.title)}</small></div><input type="checkbox" class="fck" data-fa="${u.id}" aria-label="${esc(u.name)}" ${fsAllow.has(u.id) ? 'checked' : ''}></label>`).join('') || '<div class="empty">Belum ada teman.</div>'}</div>`;
+  const top = box.querySelector('.fal') ? box.querySelector('.fal').scrollTop : 0;
+  const sum = !n ? 'Belum ada yang dipilih' : all ? 'Semua teman' : sel.slice(0, 2).map(u => esc(u.name.split(' ')[0])).join(', ') + (n > 2 ? ` +${n - 2}` : '');
+  box.innerHTML = `<div class="fa-h"><button type="button" class="fa-b" id="faTgl" aria-expanded="${faOpen}"><span><b>Teman yang bisa melihat</b><small>${sum}</small></span><svg viewBox="0 0 24 24" width="20" height="20" class="fa-c${faOpen ? ' up' : ''}" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${faOpen && us.length ? `<button type="button" class="chip" id="faAll">${all ? 'Kosongkan' : 'Pilih semua'}</button>` : ''}</div>`
+    + (faOpen ? `<div class="fal">${us.map(u => `<label class="fa-r"><span><b>${esc(u.name)}</b> <small>${esc(u.title)}</small></span><input type="checkbox" class="fck" data-fa="${u.id}" aria-label="${esc(u.name)}" ${fsAllow.has(u.id) ? 'checked' : ''}></label>`).join('') || '<div class="empty">Belum ada teman.</div>'}</div>` : '');
   const l = box.querySelector('.fal'); if (l) l.scrollTop = top;
 }
 function faSave() { faRender(); clearTimeout(fsAllowT); fsAllowT = setTimeout(async () => { fsAllowT = null; await api({ a: 'fsallow', ids: [...fsAllow] }); }, 400); }
@@ -1132,7 +1134,7 @@ function newSheet() {
 
 // ---------- event ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-tab],[data-f],[data-u],[data-c],[data-go],#topback,[data-q],[data-att],[data-ak],[data-am],[data-ns],[data-nc],[data-as],[data-sort],#adreset,#new,#pin,#emp,#cutiAdm,#attAdm,#devAdm,#admAdm,#annAdm,#locAdm,#fsTgl,#faAll,#fmref,[data-ff],#lref,[data-lf],[data-ann],[data-annx],[data-hl],#dvall,[data-dva],[data-dvr],#logout,#bell,#meBtn');
+  const t = e.target.closest('[data-tab],[data-f],[data-u],[data-c],[data-go],#topback,[data-q],[data-att],[data-ak],[data-am],[data-ns],[data-nc],[data-as],[data-sort],#adreset,#new,#pin,#emp,#cutiAdm,#attAdm,#devAdm,#admAdm,#annAdm,#locAdm,#fsTgl,#faAll,#faTgl,#fmref,[data-ff],#lref,[data-lf],[data-ann],[data-annx],[data-hl],#dvall,[data-dva],[data-dvr],#logout,#bell,#meBtn');
   if (!t) return;
   if (t.dataset.as) { attSrc = t.dataset.as; useAtt(true); $('#main').dataset.asrc = ''; renderAtt(); $('#main').scrollTop = 0; return; }
   if (t.dataset.ns) { newsSrc = t.dataset.ns; renderNews(true); return; }
@@ -1159,6 +1161,7 @@ document.addEventListener('click', e => {
   else if (t.id === 'locAdm') locSheet();
   else if (t.id === 'fsTgl') fsToggle();
   else if (t.id === 'faAll') faAll();
+  else if (t.id === 'faTgl') { faOpen = !faOpen; faRender(); }
   else if (t.id === 'fmref') fmLoad();
   else if (t.dataset.ff) { if (!e.target.closest('a')) fmFocus(t.dataset.ff); }
   else if (t.id === 'lref') locLoad();
