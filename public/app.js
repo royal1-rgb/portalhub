@@ -1043,10 +1043,10 @@ async function fsToggle() {
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent), isStandalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 const b64u = t => { const r = atob((t + '='.repeat((4 - t.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
-let pushOn = false, pendingChat = new URLSearchParams(location.search).get('chat');
+let pushWhy = '', pushOn = false, pendingChat = new URLSearchParams(location.search).get('chat');
 async function pushSub(create) {
   const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
-  if (!sub && create) { const k = await api({ a: 'pushkey' }); if (!k || !k.key) return 'nokey'; sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k.key) }); }
+  if (!sub && create) { const k = await api({ a: 'pushkey' }); if (!k || !k.key) { pushWhy = (k && k.why) || ''; return 'nokey'; } sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k.key) }); }
   if (!sub) return null; const j = sub.toJSON();
   await api({ a: 'pushsub', endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }); return 'ok'; // daftarkan ke akun yang sedang login
 }
@@ -1060,7 +1060,7 @@ async function pushEnable() { // harus dipanggil dari ketukan pengguna (syarat i
   try {
     const p = await Notification.requestPermission();
     if (p === 'denied') alert('Notifikasi diblokir. Aktifkan lewat pengaturan browser/ponsel untuk aplikasi ini.');
-    else if (p === 'granted') { const r = await pushSub(true); if (r === 'nokey') alert('Notifikasi belum dikonfigurasi di server. Hubungi admin sistem.'); pushOn = r === 'ok'; }
+    else if (p === 'granted') { const r = await pushSub(true); if (r === 'nokey') alert('Notifikasi belum dikonfigurasi di server. ' + pushWhy); pushOn = r === 'ok'; }
   } catch { alert('Gagal mengaktifkan notifikasi. Coba lagi.'); }
   render();
 }
