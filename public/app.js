@@ -276,7 +276,7 @@ function renderChat() {
     $('#q').oninput = e => { q = e.target.value; renderChat(); };
   }
   const un = totalUnread();
-  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Peta']];
+  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Maps']];
   $('#chips').innerHTML = chips.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${esc(k)}">${l}${k === 'unread' && un ? `<b>${un}</b>` : ''}</button>`).join('');
   const isMap = filter === 'map', fab = main.querySelector('.fab');
   main.classList.toggle('mp', isMap); $('#pbn').innerHTML = pushBanner();
@@ -1078,7 +1078,7 @@ function pushBanner() {
 function pushCard() {
   const denied = pushOk() && Notification.permission === 'denied', need = !pushOk() && isIos && !isStandalone;
   if (!pushOk() && !need) return '';
-  const on = pushOn && !denied, sub = need ? 'Pasang aplikasi ke Layar Utama dulu' : denied ? 'Diblokir di pengaturan browser/ponsel' : on ? 'Aktif · notif chat saat aplikasi ditutup' : 'Nonaktif';
+  const on = pushOn && !denied, sub = need ? 'Pasang aplikasi ke Layar Utama dulu' : denied ? 'Diblokir di pengaturan browser/ponsel' : on ? 'Notifikasi chat saat aplikasi ditutup' : 'Nonaktif';
   return `<div class="card li" style="padding:14px 20px"><span class="ic ${on ? 'ok' : ''}">${ic('bell', 20)}</span><div><b>Notifikasi chat</b><small>${sub}</small></div>${denied ? '' : `<button type="button" class="chip ${on ? '' : 'on'}" id="pushTgl">${need ? 'Cara' : on ? 'Matikan' : 'Aktifkan'}</button>`}</div>`;
 }
 const okConv = c => c === 'all' || (/^d:[^:]+:[^:]+$/.test(c) && c.split(':').slice(1).includes(me));
