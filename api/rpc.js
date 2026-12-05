@@ -1,5 +1,7 @@
 // Satu fungsi API untuk seluruh aplikasi (cocok untuk Vercel serverless). Realtime memakai polling.
 const crypto = require('crypto');
+const PUSH = require('../lib/push');
+const waitUntil = (() => { try { return require('@vercel/functions').waitUntil; } catch { return null; } })();
 const { q, ready, getDb, mutate, tx, bumpVer } = require('../lib/db');
 const L = require('../lib/logic');
 const A = require('../lib/ann');
@@ -171,8 +173,14 @@ async function route(d, ip, ctx) {
       const O = L.OFFICE, W = L.WATCH, base = { type: 'loclist', now: t, office: { lat: O.lat, lng: O.lng, r: W.radius }, watch: { from: W.from, to: W.to } };
       await q('DELETE FROM locations WHERE ts < $1', [t - 36e5 * 24]); // bersihkan data lama
       if (!L.inWatch(t)) return { ...base, off: true, list: [], total: Object.keys(db.users).length };
-      const today = L.wib(t).d, rows = (await q('SELECT uid, lat, lng, acc, ts FROM locations ORDER BY ts DESC')).rows.filter(r => db.users[r.uid] && L.wib(r.ts).d === today);
-      return { ...base, off: false, list: rows.map(r => ({ uid: r.uid, name: db.users[r.uid].name, title: db.users[r.uid].title, lat: r.lat, lng: r.lng, acc: r.acc == null ? null : Number(r.acc), ts: Number(r.ts), dist: Math.round(L.distM(r.lat, r.lng, O.lat, O.lng)) })), total: Object.keys(db.users).length };
+      const today = L.wib(t).d, full = W.from === '00:00' && W.to === '24:00', rows = (await q('SELECT uid, lat, lng, acc, ts FROM locations ORDER BY ts DESC')).rows.filter(r => db.users[r.uid] && (full || L.wib(r.ts).d === today)); // 24 jam: tampilkan posisi terakhir (maks. 24 jam); jam terbatas: hanya data hari ini
+      // Celah "tidak membuka aplikasi": karyawan yang SUDAH check-in (dan belum check-out) tetapi tidak ada sinyal lokasi dalam 15 menit terakhir ditandai
+      const STALE = 15 * 60000, lastBy = {}; for (const r of rows) lastBy[r.uid] = Number(r.ts);
+      const silent = (await q('SELECT uid, ts FROM checkins WHERE d = $1 AND out_ts IS NULL', [today])).rows
+        .filter(c => db.users[c.uid] && !db.users[c.uid].admin && !(lastBy[c.uid] && t - lastBy[c.uid] <= STALE))
+        .map(c => ({ uid: c.uid, name: db.users[c.uid].name, title: db.users[c.uid].title, ci: Number(c.ts), last: lastBy[c.uid] || null }))
+        .sort((a, b) => (a.last || 0) - (b.last || 0));
+      return { ...base, off: false, silent, list: rows.map(r => ({ uid: r.uid, name: db.users[r.uid].name, title: db.users[r.uid].title, lat: r.lat, lng: r.lng, acc: r.acc == null ? null : Number(r.acc), ts: Number(r.ts), dist: Math.round(L.distM(r.lat, r.lng, O.lat, O.lng)) })), total: Object.keys(db.users).length };
     }
     // ---- Share lokasi ke teman (sukarela, dua arah): baris di fshare = tombol "Share ke teman" NYALA.
     // Siapa pun yang tombolnya mati tidak muncul di peta orang lain DAN tidak bisa melihat posisi siapa pun.
@@ -232,8 +240,25 @@ async function route(d, ip, ctx) {
       const r = await q('INSERT INTO messages (conv, frm, body, ts) VALUES ($1, $2, $3, $4) RETURNING id', [conv, uid, text, t]);
       const id = Number(r.rows[0].id);
       await q('INSERT INTO reads (uid, conv, last_id, upd) VALUES ($1, $2, $3, $4) ON CONFLICT (uid, conv) DO UPDATE SET last_id = GREATEST(reads.last_id, EXCLUDED.last_id), upd = EXCLUDED.upd', [uid, conv, id, t]);
+      if (PUSH.publicKey()) { // notifikasi ke penerima yang tidak sedang membuka aplikasi (presence > 15 dtk)
+        const db = await getDb(), all = conv === 'all', cand = (all ? Object.keys(db.users) : parts(conv)).filter(i => i !== uid && db.users[i]);
+        const task = (async () => {
+          const act = new Set((await q('SELECT uid FROM presence WHERE uid = ANY($1) AND ts > $2', [cand, t - 15000])).rows.map(x => x.uid));
+          const to = cand.filter(i => !act.has(i)), nm = (db.users[uid] || {}).name || 'Rekan kerja';
+          await PUSH.notify(q, to, { t: all ? `${nm} · Semua Karyawan` : nm, b: text.length > 140 ? text.slice(0, 137) + '…' : text, c: conv, id });
+        })().catch(e => { if (process.env.PUSH_DEBUG) console.error('push error:', e); });
+        if (waitUntil) { try { waitUntil(task); } catch { await task; } } else await task;
+      }
       return { type: 'msg', msg: { id, conv, from: uid, text, time: t } };
     }
+    case 'pushkey': return { type: 'pushkey', key: PUSH.publicKey() };
+    case 'pushsub': { // simpan langganan push perangkat ini untuk akunku
+      const ep = String(d.endpoint || ''), k1 = String(d.p256dh || ''), k2 = String(d.auth || '');
+      if (!/^https:\/\//.test(ep) || ep.length > 1000 || !k1 || !k2 || k1.length > 200 || k2.length > 100) return { type: 'noop' };
+      await q('INSERT INTO push_subs (endpoint, uid, p256dh, auth, ts) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (endpoint) DO UPDATE SET uid = EXCLUDED.uid, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, ts = EXCLUDED.ts', [ep, uid, k1, k2, t]);
+      return { type: 'noop' };
+    }
+    case 'pushoff': await q('DELETE FROM push_subs WHERE endpoint = $1 AND uid = $2', [String(d.endpoint || ''), uid]); return { type: 'noop' };
     case 'read': {
       const conv = String(d.conv || ''); if (!memberOf(await getDb(), conv, uid)) return { type: 'noop' };
       const mx = Number((await q('SELECT COALESCE(MAX(id), 0) AS m FROM messages WHERE conv = $1', [conv])).rows[0].m);
@@ -263,7 +288,7 @@ async function route(d, ip, ctx) {
           delete db.users[tg.id]; (db.deleted = db.deleted || {})[tg.id] = 1; // penanda agar tidak dibuat ulang dari employees.json
           if (db.cuti) { if (db.cuti.rows) delete db.cuti.rows[tg.id]; if (db.cuti.quotas) delete db.cuti.quotas[tg.id]; }
           await q('DELETE FROM sessions WHERE uid = $1', [tg.id]); await q('DELETE FROM presence WHERE uid = $1', [tg.id]);
-          await q('DELETE FROM reads WHERE uid = $1', [tg.id]); await q('DELETE FROM attendance WHERE uid = $1', [tg.id]); await q('DELETE FROM checkins WHERE uid = $1', [tg.id]); await q('DELETE FROM locations WHERE uid = $1', [tg.id]); await q('DELETE FROM fshare WHERE uid = $1', [tg.id]); await q('DELETE FROM fallow WHERE uid = $1', [tg.id]);
+          await q('DELETE FROM reads WHERE uid = $1', [tg.id]); await q('DELETE FROM attendance WHERE uid = $1', [tg.id]); await q('DELETE FROM checkins WHERE uid = $1', [tg.id]); await q('DELETE FROM locations WHERE uid = $1', [tg.id]); await q('DELETE FROM fshare WHERE uid = $1', [tg.id]); await q('DELETE FROM fallow WHERE uid = $1', [tg.id]); await q('DELETE FROM push_subs WHERE uid = $1', [tg.id]);
           await q("DELETE FROM messages WHERE frm = $1 OR (conv LIKE 'd:%' AND strpos(conv, $1) > 0)", [tg.id]);
           return { type: 'emp_del', id: tg.id, name: tg.name, changed: 1 };
         }
