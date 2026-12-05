@@ -17,7 +17,8 @@ const msgOut = r => ({ id: Number(r.id), conv: r.conv, from: r.frm, text: r.body
 const parts = conv => (conv.startsWith('d:') ? conv.split(':').slice(1) : []);
 const memberOf = (db, conv, uid) => conv === 'all' || (parts(conv).includes(uid) && parts(conv).length === 2 && parts(conv).every(id => db.users[id]));
 const ME = "(conv = 'all' OR (conv LIKE 'd:%' AND strpos(conv, $1) > 0))";
-const touch = (uid, t) => q('INSERT INTO presence (uid, ts) VALUES ($1, $2) ON CONFLICT (uid) DO UPDATE SET ts = EXCLUDED.ts', [uid, t]);
+// vis = aplikasi sedang terlihat di layar; hanya itu yang menahan notifikasi push (aplikasi di latar belakang tetap dapat notifikasi)
+const touch = (uid, t, vis) => q('INSERT INTO presence (uid, ts, vis) VALUES ($1, $2, $3) ON CONFLICT (uid) DO UPDATE SET ts = EXCLUDED.ts, vis = GREATEST(presence.vis, EXCLUDED.vis)', [uid, t, vis ? t : 0]);
 
 async function readBody(req) {
   if (req.body !== undefined && req.body !== null) return Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
@@ -44,7 +45,7 @@ async function ensureDevice(uid, ctx, viaPin) {
 async function snapshot(uid, session, ctx, viaPin) {
   const db = await getDb(true), u = db.users[uid], t = now();
   if (!u) return { type: 'auth_error', resume: true };
-  await touch(uid, t);
+  await touch(uid, t, true);
   const devStatus = BIND && ctx ? await ensureDevice(uid, ctx, !!viaPin) : 'approved';
   const dev = { status: devStatus, label: ctx ? L.deviceLabel(ctx.ua) : '', on: BIND };
   const devPending = u.admin && BIND ? Number((await q("SELECT count(*) AS n FROM devices WHERE status = 'pending'")).rows[0].n) : 0;
@@ -75,7 +76,7 @@ async function snapshot(uid, session, ctx, viaPin) {
 
 async function poll(uid, d) {
   const t = now(), since = Number(d.since) || 0, rsince = Number(d.rsince) || 0;
-  await touch(uid, t);
+  await touch(uid, t, d.vis === 1);
   const [m, r, p, v] = await Promise.all([
     q(`SELECT id, conv, frm, body, ts FROM messages WHERE id > $2 AND ${ME} ORDER BY id LIMIT 300`, [uid, since]),
     q('SELECT uid, conv, last_id FROM reads WHERE upd > $2 AND uid <> $1 AND (conv = \'all\' OR (conv LIKE \'d:%\' AND strpos(conv, $1) > 0))', [uid, rsince]),
@@ -243,7 +244,7 @@ async function route(d, ip, ctx) {
       if (PUSH.publicKey()) { // notifikasi ke penerima yang tidak sedang membuka aplikasi (presence > 15 dtk)
         const db = await getDb(), all = conv === 'all', cand = (all ? Object.keys(db.users) : parts(conv)).filter(i => i !== uid && db.users[i]);
         const task = (async () => {
-          const act = new Set((await q('SELECT uid FROM presence WHERE uid = ANY($1) AND ts > $2', [cand, t - 15000])).rows.map(x => x.uid));
+          const act = new Set((await q('SELECT uid FROM presence WHERE uid = ANY($1) AND vis > $2', [cand, t - 15000])).rows.map(x => x.uid));
           const to = cand.filter(i => !act.has(i)), nm = (db.users[uid] || {}).name || 'Rekan kerja';
           await PUSH.notify(q, to, { t: all ? `${nm} · Semua Karyawan` : nm, b: text.length > 140 ? text.slice(0, 137) + '…' : text, c: conv, id });
         })().catch(e => { if (process.env.PUSH_DEBUG) console.error('push error:', e); });
