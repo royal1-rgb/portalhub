@@ -983,7 +983,7 @@ function fmPaint() {
   const dist = x => my ? fmtDist(Math.round(gDist(my.lat, my.lng, x.lat, x.lng))) + ' darimu' : '';
   list.innerHTML = '<div class="fm-bar">'
     + (friends.length ? `<div class="fm-strip">${friends.map(x => `<button type="button" class="fm-c${x.uid === fmSel ? ' sel' : ''}" data-ff="${x.uid}"><i class="fm-d${x.fresh ? ' on' : ''}"></i>${esc(x.name.split(' ')[0])}</button>`).join('')}</div>` : '')
-    + `<div class="fm-info">${sel ? `<span class="fm-t"><b>${esc(sel.name)}</b><small>${sel.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(sel.ts, sel.now)}${dist(sel) ? ' · ' + dist(sel) : ''}</small></span><a class="chip" href="https://www.google.com/maps?q=${sel.lat},${sel.lng}" target="_blank" rel="noopener">Peta</a><button type="button" class="chip" data-u="${sel.uid}">Chat</button>`
+    + `<div class="fm-info">${sel ? `<span class="fm-t"><b>${esc(sel.name)}</b><small>${sel.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(sel.ts, sel.now)}${dist(sel) ? ' · ' + dist(sel) : ''}</small></span><a class="chip" href="https://www.google.com/maps?q=${sel.lat},${sel.lng}" target="_blank" rel="noopener">Maps</a><button type="button" class="chip" data-u="${sel.uid}">Chat</button>`
       : `<span class="fm-t"><small>${!my ? 'Mencari posisimu… pastikan GPS aktif dan izin lokasi diberikan.' : friends.length ? friends.length + ' teman membagikan lokasi · ketuk nama untuk zoom' : 'Belum ada teman yang membagikan lokasinya kepadamu.'}</small></span><button type="button" class="chip" id="fmref">Segarkan</button>`}</div></div>`;
   const st = list.querySelector('.fm-strip'); if (st) st.scrollLeft = sl;
   fmInit(fmMarks);
