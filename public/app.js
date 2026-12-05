@@ -109,7 +109,8 @@ function handle(d) {
     since = Math.max(0, (d.maxId || 0) - 30); rsince = d.rnow || 0; ver = d.ver || 0;
     paintOff(); render(); if (open && $('#msgs')) { chatHead(); paintMsgs(); }
     if (!$('#detail').hidden) paintDetail(); const ai = $('#ainfo'); if (ai) ai.innerHTML = attInfo();
-    startPoll(); locSync();
+    startPoll(); locSync(); pushSync();
+    if (pendingChat) { const c = pendingChat; pendingChat = null; if (location.search) history.replaceState(null, '', location.pathname); setTimeout(() => goChat(c), 400); }
   } else if (d.type === 'user') { users.set(d.user.id, d.user); render(); if (open) chatHead(); if (empPaint) empPaint(); }
   else if (d.type === 'msg') {
     const m = d.msg, ML = (msgs[m.conv] = msgs[m.conv] || []);
@@ -266,7 +267,7 @@ function renderChat() {
   if (!$('#q')) {
     fmClose();
     main.innerHTML = `<div class="search">${ic('search', 20)}<input id="q" type="search" placeholder="Cari rekan kerja atau divisi..." value="${esc(q)}"></div>
-      <div class="chips" id="chips"></div><div id="cbody"><div class="sec"><h2><i></i>Rekan Kerja Online</h2><span id="onc"></span></div><div class="strip" id="strip"></div>
+      <div class="chips" id="chips"></div><div id="cbody"><div id="pbn"></div><div class="sec"><h2><i></i>Rekan Kerja Online</h2><span id="onc"></span></div><div class="strip" id="strip"></div>
       <div class="sec" style="margin-top:12px"><h3 class="h">Percakapan</h3></div><div class="threads" id="threads"></div></div>
       <div id="fpanel" style="display:none"><div class="card li" style="margin-top:6px;padding:10px 16px"><span class="ic">${ic('loc', 20)}</span><div><b>Share ke teman</b><small id="fsSub"></small></div><button type="button" class="sw" id="fsTgl" role="switch" aria-checked="false" aria-label="Share ke teman"></button></div>
         <div id="fallow"></div>
@@ -275,10 +276,10 @@ function renderChat() {
     $('#q').oninput = e => { q = e.target.value; renderChat(); };
   }
   const un = totalUnread();
-  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Maps']];
+  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Peta']];
   $('#chips').innerHTML = chips.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${esc(k)}">${l}${k === 'unread' && un ? `<b>${un}</b>` : ''}</button>`).join('');
   const isMap = filter === 'map', fab = main.querySelector('.fab');
-  main.classList.toggle('mp', isMap);
+  main.classList.toggle('mp', isMap); $('#pbn').innerHTML = pushBanner();
   $('#cbody').style.display = isMap ? 'none' : ''; $('#fpanel').style.display = isMap ? '' : 'none';
   main.querySelector('.search').style.display = isMap ? 'none' : ''; if (fab) fab.style.display = isMap ? 'none' : '';
   if (isMap) { fmStart(); return; } fmStop();
@@ -414,7 +415,7 @@ function renderHome() {
 
 function renderMe() {
   const u = users.get(me);
-  $('#main').innerHTML = `<div class="card prof">${av({ ...u, online: true }, 'xl', true)}<h2>${esc(u.name)}</h2><span class="pill">${esc(u.title)}</span><p>ID: KNT-${esc(me.slice(0, 4).toUpperCase())}</p><button class="btn sec2 sm" id="pin">${ic('edit', 16)}Ubah PIN</button></div>${devCard()}${locCard()}${admin || helper ? adminMenu() : ''}${pinChanged ? '' : '<div class="banner">Kamu masih memakai PIN bawaan. Ubah PIN lewat tombol di atas agar akunmu aman.</div>'}
+  $('#main').innerHTML = `<div class="card prof">${av({ ...u, online: true }, 'xl', true)}<h2>${esc(u.name)}</h2><span class="pill">${esc(u.title)}</span><p>ID: KNT-${esc(me.slice(0, 4).toUpperCase())}</p><button class="btn sec2 sm" id="pin">${ic('edit', 16)}Ubah PIN</button></div>${devCard()}${pushCard()}${locCard()}${admin || helper ? adminMenu() : ''}${pinChanged ? '' : '<div class="banner">Kamu masih memakai PIN bawaan. Ubah PIN lewat tombol di atas agar akunmu aman.</div>'}
     <button class="btn out" id="logout">${ic('out', 20)}Keluar Akun</button><div class="ver">Portal Hub 1.0 · Mekar Jaya Sentosa</div>`;
 }
 
@@ -506,7 +507,7 @@ function showSetPin() {
   eyeBind(el);
   const ins = [...el.querySelectorAll('.pi')]; ins[0].focus();
   ins.forEach(i => i.oninput = () => { i.value = i.value.replace(/\D/g, ''); });
-  $('#lo').onclick = () => { locStop(); fsOn = false; fmStop(); send({ type: 'logout' }).finally(() => { ls.del('hub-session'); ss.del('hub-tab'); location.reload(); }); };
+  $('#lo').onclick = () => { locStop(); fsOn = false; fmStop(); pushLogout().then(() => send({ type: 'logout' })).finally(() => { ls.del('hub-session'); ss.del('hub-tab'); location.reload(); }); };
   $('#pnf').onsubmit = e => {
     e.preventDefault(); const v = ins.map(i => i.value), old = needOld ? v[0] : lastPin, b = v[needOld ? 1 : 0], c = v[needOld ? 2 : 1];
     if (needOld && old.length !== 6) return pinErr('PIN saat ini terdiri dari 6 angka.');
@@ -982,7 +983,7 @@ function fmPaint() {
   const dist = x => my ? fmtDist(Math.round(gDist(my.lat, my.lng, x.lat, x.lng))) + ' darimu' : '';
   list.innerHTML = '<div class="fm-bar">'
     + (friends.length ? `<div class="fm-strip">${friends.map(x => `<button type="button" class="fm-c${x.uid === fmSel ? ' sel' : ''}" data-ff="${x.uid}"><i class="fm-d${x.fresh ? ' on' : ''}"></i>${esc(x.name.split(' ')[0])}</button>`).join('')}</div>` : '')
-    + `<div class="fm-info">${sel ? `<span class="fm-t"><b>${esc(sel.name)}</b><small>${sel.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(sel.ts, sel.now)}${dist(sel) ? ' · ' + dist(sel) : ''}</small></span><a class="chip" href="https://www.google.com/maps?q=${sel.lat},${sel.lng}" target="_blank" rel="noopener">Maps</a><button type="button" class="chip" data-u="${sel.uid}">Chat</button>`
+    + `<div class="fm-info">${sel ? `<span class="fm-t"><b>${esc(sel.name)}</b><small>${sel.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(sel.ts, sel.now)}${dist(sel) ? ' · ' + dist(sel) : ''}</small></span><a class="chip" href="https://www.google.com/maps?q=${sel.lat},${sel.lng}" target="_blank" rel="noopener">Peta</a><button type="button" class="chip" data-u="${sel.uid}">Chat</button>`
       : `<span class="fm-t"><small>${!my ? 'Mencari posisimu… pastikan GPS aktif dan izin lokasi diberikan.' : friends.length ? friends.length + ' teman membagikan lokasi · ketuk nama untuk zoom' : 'Belum ada teman yang membagikan lokasinya kepadamu.'}</small></span><button type="button" class="chip" id="fmref">Segarkan</button>`}</div></div>`;
   const st = list.querySelector('.fm-strip'); if (st) st.scrollLeft = sl;
   fmInit(fmMarks);
@@ -1037,6 +1038,52 @@ async function fsToggle() {
   locEnsure(); if (fsOn) locPush(true);
   fmLoad();
 }
+// ---------- Notifikasi chat (Web Push) ----------
+// Server mengirim push ke perangkat yang sudah mengaktifkan notifikasi saat ada chat masuk dan penerima tidak sedang membuka aplikasi.
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent), isStandalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const b64u = t => { const r = atob((t + '='.repeat((4 - t.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+let pushOn = false, pendingChat = new URLSearchParams(location.search).get('chat');
+async function pushSub(create) {
+  const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) { const k = await api({ a: 'pushkey' }); if (!k || !k.key) return 'nokey'; sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k.key) }); }
+  if (!sub) return null; const j = sub.toJSON();
+  await api({ a: 'pushsub', endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }); return 'ok'; // daftarkan ke akun yang sedang login
+}
+async function pushSync() {
+  if (!authed || !pushOk() || Notification.permission !== 'granted') return;
+  try { pushOn = (await pushSub(true)) === 'ok'; } catch {} if (tab === 'me' || tab === 'chat') render();
+}
+async function pushEnable() { // harus dipanggil dari ketukan pengguna (syarat iOS)
+  if (isIos && !isStandalone) return alert('Di iPhone/iPad: buka menu Bagikan, pilih "Tambah ke Layar Utama", lalu buka aplikasi dari layar utama dan aktifkan notifikasi.');
+  if (!pushOk()) return alert('Browser ini belum mendukung notifikasi.');
+  try {
+    const p = await Notification.requestPermission();
+    if (p === 'denied') alert('Notifikasi diblokir. Aktifkan lewat pengaturan browser/ponsel untuk aplikasi ini.');
+    else if (p === 'granted') { const r = await pushSub(true); if (r === 'nokey') alert('Notifikasi belum dikonfigurasi di server. Hubungi admin sistem.'); pushOn = r === 'ok'; }
+  } catch { alert('Gagal mengaktifkan notifikasi. Coba lagi.'); }
+  render();
+}
+async function pushDisable() {
+  try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) { await api({ a: 'pushoff', endpoint: sub.endpoint }); await sub.unsubscribe(); } } catch {}
+  pushOn = false; render();
+}
+async function pushLogout() { // lepas perangkat ini dari akun sebelum keluar, agar tidak menerima notifikasi akun lama
+  try { if (!pushOk()) return; const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) { await api({ a: 'pushoff', endpoint: sub.endpoint }); await sub.unsubscribe(); } } catch {} pushOn = false;
+}
+function pushBanner() {
+  if (!pushOk() || Notification.permission !== 'default' || ls.get('hub-pushx')) return '';
+  return `<div class="pbn">${ic('bell', 18)}<span>Aktifkan notifikasi agar tahu saat ada chat masuk.</span><button type="button" class="chip on" id="pushOn">Aktifkan</button><button type="button" class="pbx" id="pushX" aria-label="Tutup">×</button></div>`;
+}
+function pushCard() {
+  const denied = pushOk() && Notification.permission === 'denied', need = !pushOk() && isIos && !isStandalone;
+  if (!pushOk() && !need) return '';
+  const on = pushOn && !denied, sub = need ? 'Pasang aplikasi ke Layar Utama dulu' : denied ? 'Diblokir di pengaturan browser/ponsel' : on ? 'Aktif · chat masuk muncul walau aplikasi ditutup' : 'Nonaktif';
+  return `<div class="card li" style="padding:14px 20px"><span class="ic ${on ? 'ok' : ''}">${ic('bell', 20)}</span><div><b>Notifikasi chat</b><small>${sub}</small></div>${denied ? '' : `<button type="button" class="chip ${on ? '' : 'on'}" id="pushTgl">${need ? 'Cara' : on ? 'Matikan' : 'Aktifkan'}</button>`}</div>`;
+}
+const okConv = c => c === 'all' || (/^d:[^:]+:[^:]+$/.test(c) && c.split(':').slice(1).includes(me));
+function goChat(c) { if (!c || !okConv(c)) return; if (!authed) { pendingChat = c; return; } openChat(c); }
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'openchat') goChat(e.data.c); });
 function adminMenu() {
   const all = [['emp', 'group', 'Kelola Karyawan', '#1F55C8', '#E8F0FE'], ['cutiAdm', 'cal', 'Data Cuti', '#059669', '#E6F7F0'], ['attAdm', 'clock', 'Data Absensi', '#D97706', '#FEF3E2'], ['devAdm', 'phone', 'Perangkat Karyawan', '#7C3AED', '#F1EAFE'], ['admAdm', 'shield', 'Kelola Admin', '#DB2777', '#FDE8F3'], ['annAdm', 'megaphone', 'Announce', '#0891B2', '#E0F7FA'], ['locAdm', 'loc', 'Lokasi Karyawan', '#E11D48', '#FFE4E9']];
   const items = admin ? all : all.filter(i => ['cutiAdm', 'attAdm'].includes(i[0])); // admin pembantu: hanya Data Cuti dan Data Absensi
@@ -1145,7 +1192,7 @@ function newSheet() {
 
 // ---------- event ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-tab],[data-f],[data-u],[data-c],[data-go],#topback,[data-q],[data-att],[data-ak],[data-am],[data-ns],[data-nc],[data-as],[data-sort],#adreset,#new,#pin,#emp,#cutiAdm,#attAdm,#devAdm,#admAdm,#annAdm,#locAdm,#fsTgl,#faAll,#faTgl,#fmref,[data-ff],#lref,[data-lf],[data-ann],[data-annx],[data-hl],#dvall,[data-dva],[data-dvr],#logout,#bell,#meBtn');
+  const t = e.target.closest('[data-tab],[data-f],[data-u],[data-c],[data-go],#topback,[data-q],[data-att],[data-ak],[data-am],[data-ns],[data-nc],[data-as],[data-sort],#adreset,#new,#pin,#emp,#cutiAdm,#attAdm,#devAdm,#admAdm,#annAdm,#locAdm,#pushOn,#pushX,#pushTgl,#fsTgl,#faAll,#faTgl,#fmref,[data-ff],#lref,[data-lf],[data-ann],[data-annx],[data-hl],#dvall,[data-dva],[data-dvr],#logout,#bell,#meBtn');
   if (!t) return;
   if (t.dataset.as) { attSrc = t.dataset.as; useAtt(true); $('#main').dataset.asrc = ''; renderAtt(); $('#main').scrollTop = 0; return; }
   if (t.dataset.ns) { newsSrc = t.dataset.ns; renderNews(true); return; }
@@ -1170,6 +1217,9 @@ document.addEventListener('click', e => {
   else if (t.dataset.annx) { if (confirm('Hapus pengumuman ini?')) annDel(t.dataset.annx); }
   else if (t.id === 'annAdm') annSheet();
   else if (t.id === 'locAdm') locSheet();
+  else if (t.id === 'pushOn') pushEnable();
+  else if (t.id === 'pushTgl') (pushOn ? pushDisable() : pushEnable());
+  else if (t.id === 'pushX') { ls.set('hub-pushx', '1'); render(); }
   else if (t.id === 'fsTgl') fsToggle();
   else if (t.id === 'faAll') faAll();
   else if (t.id === 'faTgl') { faOpen = !faOpen; faRender(); }
@@ -1189,7 +1239,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.dvr) { if (confirm('Cabut/tolak perangkat ini?')) devLoad({ a: 'devrevoke', uid: t.dataset.dvr.split('|')[0], dh: t.dataset.dvr.split('|')[1] }); }
   else if (t.id === 'bell') { tab = 'chat'; filter = 'unread'; render(); }
   else if (t.id === 'meBtn') { tab = 'me'; render(); }
-  else if (t.id === 'logout' && confirm('Keluar dari akun ini di perangkat ini?')) { locStop(); fsOn = false; fmStop(); send({ type: 'logout' }).finally(() => { ls.del('hub-session'); ss.del('hub-tab'); location.reload(); }); }
+  else if (t.id === 'logout' && confirm('Keluar dari akun ini di perangkat ini?')) { locStop(); fsOn = false; fmStop(); pushLogout().then(() => send({ type: 'logout' })).finally(() => { ls.del('hub-session'); ss.del('hub-tab'); location.reload(); }); }
 });
 
 // ---------- Tombol Back di HP: tutup lapisan teratas / kembali ke menu sebelumnya, bukan menutup aplikasi ----------
