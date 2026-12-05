@@ -46,7 +46,7 @@ const meta = c => {
 let since = 0, rsince = 0, ver = 0, pollT = null, polling = false;
 async function api(body) {
   try {
-    const r = await fetch('/api/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, session }) });
+    const r = await fetch('/api/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, session, vis: document.hidden ? 0 : 1 }) });
     if (!r.ok) throw new Error(r.status);
     const d = await r.json(); if (!connected) { connected = true; paintOff(); } return d;
   } catch { if (connected) { connected = false; paintOff(); } return null; }
