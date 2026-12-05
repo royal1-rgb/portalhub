@@ -26,3 +26,20 @@ async function cacheFirst(r) {
   const c = await caches.match(r); if (c) return c;
   const res = await fetch(r); if (res.ok) (await caches.open(VER)).put(r, res.clone()); return res;
 }
+
+// ---- Web Push: notifikasi chat saat aplikasi tertutup ----
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch {}
+  e.waitUntil(self.registration.showNotification(d.t || 'Pesan baru', {
+    body: d.b || '', tag: 'chat-' + (d.c || 'x'), renotify: true,
+    icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { c: d.c || '' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close(); const c = (e.notification.data && e.notification.data.c) || '';
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) { const w = wins.find(x => x.visibilityState === 'visible') || wins[0]; try { await w.focus(); } catch {} w.postMessage({ type: 'openchat', c }); return; }
+    await self.clients.openWindow('/?chat=' + encodeURIComponent(c));
+  })());
+});
