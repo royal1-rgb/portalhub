@@ -223,7 +223,7 @@ function render() {
   if (!me) return;
   ss.set('hub-tab', tab);
   const u = users.get(me), n = totalUnread();
-  $('#title').textContent = TITLES[tab]; $('#main').classList.remove('nw'); if (tab !== 'news') delete $('#main').dataset.nk; if (tab !== 'izin') delete $('#main').dataset.iz; if (tab !== 'home' && !(tab === 'izin' && izCo())) stopGeo();
+  $('#title').textContent = TITLES[tab]; $('#main').classList.remove('nw', 'mp'); if (tab !== 'news') delete $('#main').dataset.nk; if (tab !== 'izin') delete $('#main').dataset.iz; if (tab !== 'home' && !(tab === 'izin' && izCo())) stopGeo();
   $('#meBtn').innerHTML = av(u, 's');
   $('#bell').innerHTML = ic('bell') + (n ? '<span class="dot"></span>' : '');
   document.title = (n ? `(${n}) ` : '') + 'Hub Karyawan';
@@ -268,16 +268,17 @@ function renderChat() {
     main.innerHTML = `<div class="search">${ic('search', 20)}<input id="q" type="search" placeholder="Cari rekan kerja atau divisi..." value="${esc(q)}"></div>
       <div class="chips" id="chips"></div><div id="cbody"><div class="sec"><h2><i></i>Rekan Kerja Online</h2><span id="onc"></span></div><div class="strip" id="strip"></div>
       <div class="sec" style="margin-top:12px"><h3 class="h">Percakapan</h3></div><div class="threads" id="threads"></div></div>
-      <div id="fpanel" style="display:none"><div class="card li" style="margin-top:12px;padding:14px 20px"><span class="ic">${ic('loc', 20)}</span><div><b>Share ke teman</b><small id="fsSub"></small></div><button type="button" class="sw" id="fsTgl" role="switch" aria-checked="false" aria-label="Share ke teman"></button></div>
+      <div id="fpanel" style="display:none"><div class="card li" style="margin-top:6px;padding:10px 16px"><span class="ic">${ic('loc', 20)}</span><div><b>Share ke teman</b><small id="fsSub"></small></div><button type="button" class="sw" id="fsTgl" role="switch" aria-checked="false" aria-label="Share ke teman"></button></div>
         <div id="fallow"></div>
-        <div id="fmapbox" class="lmap fmbox" style="margin-top:12px;display:none"></div><div id="flist"></div></div>
+        <div id="fmapbox" class="lmap fmbox" style="display:none"></div><div id="flist"></div></div>
       <div class="fab"><button id="new">${ic('plus', 20)}Pesan Baru</button></div>`;
     $('#q').oninput = e => { q = e.target.value; renderChat(); };
   }
   const un = totalUnread();
-  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Maps']];
+  const chips = [['all', 'Semua'], ['unread', 'Belum Dibaca'], ['group', 'Grup'], ['online', 'Online'], ['map', 'Peta']];
   $('#chips').innerHTML = chips.map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${esc(k)}">${l}${k === 'unread' && un ? `<b>${un}</b>` : ''}</button>`).join('');
   const isMap = filter === 'map', fab = main.querySelector('.fab');
+  main.classList.toggle('mp', isMap);
   $('#cbody').style.display = isMap ? 'none' : ''; $('#fpanel').style.display = isMap ? '' : 'none';
   main.querySelector('.search').style.display = isMap ? 'none' : ''; if (fab) fab.style.display = isMap ? 'none' : '';
   if (isMap) { fmStart(); return; } fmStop();
@@ -873,8 +874,8 @@ function annSheet() {
 // ---------- Lokasi karyawan (GPS ponsel) ----------
 // Karyawan: lokasi dikirim otomatis ±30 detik sekali HANYA pada jam kerja (08.00-16.00 WIB) dan hanya saat aplikasi terbuka; karyawan diberi tahu di Profil.
 // Admin utama: Profil › Menu Admin › Lokasi Karyawan menampilkan posisi terakhir di peta + status di kantor / di luar kantor.
-let faOpen = false, fsAllow = new Set(), fsAllowT = null, fsOn = false, locDenied = false, fmMap = null, fmLayer = null, fmT = null, fmData = [], fmFit = true, locW = null, locPos = null, locLast = 0, locMap = null, locLayer = null, locT = null, locData = [], locFit = true;
-const WATCH = { from: '08:00', to: '16:00' };
+let fmSel = null, faOpen = false, fsAllow = new Set(), fsAllowT = null, fsOn = false, locDenied = false, fmMap = null, fmLayer = null, fmT = null, fmData = [], fmFit = true, locW = null, locPos = null, locLast = 0, locMap = null, locLayer = null, locT = null, locData = [], locFit = true;
+const WATCH = { from: '08:00', to: '16:00' }; // harus sama dengan LOC_FROM / LOC_TO di server
 const locOk = () => !!navigator.geolocation && window.isSecureContext !== false;
 const locHours = () => { const h = new Date(Date.now() + 7 * 36e5).toISOString().slice(11, 16); return h >= WATCH.from && h < WATCH.to; };
 function locSync() { if (authed && pinChanged) api({ a: 'fslist' }).then(r => { if (r && r.type === 'fslist') fsOn = r.on; locEnsure(); }); }
@@ -936,11 +937,14 @@ async function locLoad() {
   }
   locData = r.list.map(x => ({ ...x, fresh: r.now - x.ts <= 600000, now: r.now, inside: x.dist <= r.office.r }));
   const inn = locData.filter(x => x.inside).length, out = locData.length - inn, seen = new Set(locData.map(x => x.uid));
-  const none = [...users.values()].filter(u => !seen.has(u.id) && !u.admin).sort((a, b) => a.name.localeCompare(b.name));
-  $('#lsum').innerHTML = `<div class="sec" style="margin:12px 0 0"><h3 class="h" style="font-size:14px">${inn} di kantor · ${out} di luar · ${none.length} belum terdeteksi</h3><button type="button" class="chip" id="lref">Segarkan</button></div>`;
+  const sil = r.silent || [], silSet = new Set(sil.map(x => x.uid));
+  const none = [...users.values()].filter(u => !seen.has(u.id) && !u.admin && !silSet.has(u.id)).sort((a, b) => a.name.localeCompare(b.name));
+  $('#lsum').innerHTML = `<div class="sec" style="margin:12px 0 0"><h3 class="h" style="font-size:14px">${inn} di kantor · ${out} di luar · ${sil.length} tanpa sinyal · ${none.length} belum terdeteksi</h3><button type="button" class="chip" id="lref">Segarkan</button></div>`;
   const pill = x => x.inside ? '<span class="pill" style="background:#ecfdf5;color:#047857">Di kantor</span>' : '<span class="pill" style="background:#fef2f2;color:var(--err)">Di luar kantor</span>';
   const rows = [...locData].sort((a, b) => a.inside - b.inside || a.name.localeCompare(b.name));
-  el.innerHTML = rows.map(x => `<div class="li" data-lf="${x.uid}" role="button" tabindex="0">${av({ id: x.uid, name: x.name, online: x.fresh }, 's', true)}<div><b>${esc(x.name)} ${pill(x)}</b><small>${esc(x.title)} · ${x.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(x.ts, x.now)}<br>${x.inside ? 'Di area kantor' : fmtDist(x.dist) + ' dari kantor'}${x.acc != null ? ' · ±' + Math.round(x.acc) + ' m' : ''}</small></div><a class="chip" href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener">Maps</a></div>`).join('')
+  const hm = ts => new Date(ts + 7 * 36e5).toISOString().slice(11, 16).replace(':', '.');
+  const silH = sil.length ? `<div class="sec" style="margin:14px 0 0"><h3 class="h" style="font-size:14px;color:var(--err)">Tanpa sinyal lokasi (${sil.length})</h3></div><p style="margin:4px 0 6px;color:var(--ink2);font-size:12px;line-height:18px">Sudah check-in, tetapi aplikasi tidak mengirim lokasi dalam 15 menit terakhir (aplikasi ditutup, GPS mati, atau izin lokasi ditolak).</p>${sil.map(x => `<div class="li" data-lf="${x.uid}" role="button" tabindex="0">${av({ id: x.uid, name: x.name }, 's')}<div><b>${esc(x.name)} <span class="pill" style="background:#fef2f2;color:var(--err)">Tanpa sinyal</span></b><small>${esc(x.title)} · Check-in ${hm(x.ci)}<br>${x.last ? 'Sinyal terakhir ' + locAgo(x.last, r.now) : 'Belum ada sinyal sejak check-in'}</small></div></div>`).join('')}` : '';
+  el.innerHTML = silH + rows.map(x => `<div class="li" data-lf="${x.uid}" role="button" tabindex="0">${av({ id: x.uid, name: x.name, online: x.fresh }, 's', true)}<div><b>${esc(x.name)} ${pill(x)}</b><small>${esc(x.title)} · ${x.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(x.ts, x.now)}<br>${x.inside ? 'Di area kantor' : fmtDist(x.dist) + ' dari kantor'}${x.acc != null ? ' · ±' + Math.round(x.acc) + ' m' : ''}</small></div><a class="chip" href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener">Peta</a></div>`).join('')
     + (none.length ? `<div class="sec" style="margin:14px 0 0"><h3 class="h" style="font-size:14px">Belum terdeteksi hari ini</h3></div><p style="margin:4px 0 6px;color:var(--ink2);font-size:12px;line-height:18px">Aplikasi belum dibuka, izin lokasi ditolak, atau GPS mati.</p>${none.map(u => `<div class="li">${av(u, 's')}<div><b>${esc(u.name)}</b><small>${esc(u.title)}</small></div></div>`).join('')}` : '')
     || '';
   if (!locData.length && !none.length) el.innerHTML = '<div class="empty">Belum ada data lokasi.</div>';
@@ -973,10 +977,14 @@ function fmPaint() {
   if (!fsOn) { box.style.display = 'none'; fmClose(); list.innerHTML = '<div class="empty">Nyalakan <b>Share ke teman</b> untuk melihat posisi teman di peta. Posisimu juga hanya terlihat oleh teman yang kamu pilih.</div>'; return; }
   box.style.display = '';
   const my = fmData.find(x => x.me), friends = fmData.filter(x => !x.me).sort((a, b) => b.fresh - a.fresh || a.name.localeCompare(b.name));
-  list.innerHTML = (my ? '' : '<div class="empty" style="margin-top:12px">Mencari posisimu… pastikan GPS aktif dan izinkan akses lokasi.</div>')
-    + `<div class="sec" style="margin:12px 0 0"><h3 class="h" style="font-size:14px">${friends.length} teman membagikan lokasi</h3><button type="button" class="chip" id="fmref">Segarkan</button></div>`
-    + (friends.length ? friends.map(x => { const d = my ? Math.round(gDist(my.lat, my.lng, x.lat, x.lng)) : null; return `<div class="li" data-ff="${x.uid}" role="button" tabindex="0">${av({ id: x.uid, name: x.name, online: x.fresh }, 's', true)}<div><b>${esc(x.name)}</b><small>${esc(x.title)} · ${x.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(x.ts, x.now)}${d != null ? '<br>' + fmtDist(d) + ' darimu' : ''}</small></div><a class="chip" href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener">Peta</a><button type="button" class="chip" data-u="${x.uid}">Chat</button></div>`; }).join('')
-      : '<div class="empty">Belum ada teman yang membagikan lokasinya kepadamu.</div>');
+  if (fmSel && !friends.some(x => x.uid === fmSel)) fmSel = null;
+  const old = list.querySelector('.fm-strip'), sl = old ? old.scrollLeft : 0, sel = friends.find(x => x.uid === fmSel);
+  const dist = x => my ? fmtDist(Math.round(gDist(my.lat, my.lng, x.lat, x.lng))) + ' darimu' : '';
+  list.innerHTML = '<div class="fm-bar">'
+    + (friends.length ? `<div class="fm-strip">${friends.map(x => `<button type="button" class="fm-c${x.uid === fmSel ? ' sel' : ''}" data-ff="${x.uid}"><i class="fm-d${x.fresh ? ' on' : ''}"></i>${esc(x.name.split(' ')[0])}</button>`).join('')}</div>` : '')
+    + `<div class="fm-info">${sel ? `<span class="fm-t"><b>${esc(sel.name)}</b><small>${sel.fresh ? 'Aktif' : 'Terakhir'} ${locAgo(sel.ts, sel.now)}${dist(sel) ? ' · ' + dist(sel) : ''}</small></span><a class="chip" href="https://www.google.com/maps?q=${sel.lat},${sel.lng}" target="_blank" rel="noopener">Peta</a><button type="button" class="chip" data-u="${sel.uid}">Chat</button>`
+      : `<span class="fm-t"><small>${!my ? 'Mencari posisimu… pastikan GPS aktif dan izin lokasi diberikan.' : friends.length ? friends.length + ' teman membagikan lokasi · ketuk nama untuk zoom' : 'Belum ada teman yang membagikan lokasinya kepadamu.'}</small></span><button type="button" class="chip" id="fmref">Segarkan</button>`}</div></div>`;
+  const st = list.querySelector('.fm-strip'); if (st) st.scrollLeft = sl;
   fmInit(fmMarks);
 }
 function fmInit(cb) {
@@ -998,9 +1006,10 @@ function fmMarks() {
   if (fmFit && pts.length) { fmFit = false; pts.length > 1 ? fmMap.fitBounds(pts, { padding: [40, 40], maxZoom: 17 }) : fmMap.setView(pts[0], 17); }
 }
 function fmFocus(uid) {
-  const x = fmData.find(v => v.uid === uid); if (!x || !fmMap) return;
-  const m = $('#fmapbox'); if (m) m.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  fmMap.flyTo([x.lat, x.lng], 18);
+  const x = fmData.find(v => v.uid === uid && !v.me); if (!x) return;
+  fmSel = uid; fmPaint();
+  const c = $('.fm-c.sel'); if (c) c.scrollIntoView({ inline: 'center', block: 'nearest' });
+  if (!fmMap || !fmLayer) return; fmMap.flyTo([x.lat, x.lng], 18);
   fmLayer.eachLayer(l => { const ll = l.getLatLng && l.getLatLng(); if (ll && Math.abs(ll.lat - x.lat) < 1e-9 && Math.abs(ll.lng - x.lng) < 1e-9) l.openPopup(); });
 }
 // Checklist teman: hanya teman yang dicentang yang bisa melihat lokasiku (disimpan di server, tetap ada walau tombol dimatikan).
@@ -1013,10 +1022,12 @@ function faRender() {
   if (box.dataset.k === key) return; box.dataset.k = key;
   const top = box.querySelector('.fal') ? box.querySelector('.fal').scrollTop : 0;
   const sum = !n ? 'Belum ada yang dipilih' : all ? 'Semua teman' : sel.slice(0, 2).map(u => esc(u.name.split(' ')[0])).join(', ') + (n > 2 ? ` +${n - 2}` : '');
-  box.innerHTML = `<div class="fa-h"><button type="button" class="fa-b" id="faTgl" aria-expanded="${faOpen}"><span><b>Share Only</b><small>${sum}</small></span><svg viewBox="0 0 24 24" width="20" height="20" class="fa-c${faOpen ? ' up' : ''}" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${faOpen && us.length ? `<button type="button" class="chip" id="faAll">${all ? 'Kosongkan' : 'Pilih semua'}</button>` : ''}</div>`
+  box.innerHTML = `<div class="fa-h"><button type="button" class="fa-b" id="faTgl" aria-expanded="${faOpen}"><span><b>Teman yang bisa melihat</b><small>${sum}</small></span><svg viewBox="0 0 24 24" width="20" height="20" class="fa-c${faOpen ? ' up' : ''}" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${faOpen && us.length ? `<button type="button" class="chip" id="faAll">${all ? 'Kosongkan' : 'Pilih semua'}</button>` : ''}</div>`
     + (faOpen ? `<div class="fal">${us.map(u => `<label class="fa-r"><span><b>${esc(u.name)}</b> <small>${esc(u.title)}</small></span><input type="checkbox" class="fck" data-fa="${u.id}" aria-label="${esc(u.name)}" ${fsAllow.has(u.id) ? 'checked' : ''}></label>`).join('') || '<div class="empty">Belum ada teman.</div>'}</div>` : '');
   const l = box.querySelector('.fal'); if (l) l.scrollTop = top;
+  if (fmMap) setTimeout(() => fmMap && fmMap.invalidateSize(), 60);
 }
+window.addEventListener('resize', () => { if (fmMap) setTimeout(() => fmMap && fmMap.invalidateSize(), 100); });
 function faSave() { faRender(); clearTimeout(fsAllowT); fsAllowT = setTimeout(async () => { fsAllowT = null; await api({ a: 'fsallow', ids: [...fsAllow] }); }, 400); }
 function faAll() { const us = [...users.values()].filter(u => u.id !== me), all = us.length > 0 && us.every(u => fsAllow.has(u.id)); fsAllow = new Set(all ? [] : us.map(u => u.id)); faSave(); }
 document.addEventListener('change', e => { const c = e.target.closest && e.target.closest('[data-fa]'); if (!c) return; c.checked ? fsAllow.add(c.dataset.fa) : fsAllow.delete(c.dataset.fa); faSave(); });
