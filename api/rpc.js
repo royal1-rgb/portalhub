@@ -251,7 +251,7 @@ async function route(d, ip, ctx) {
       }
       return { type: 'msg', msg: { id, conv, from: uid, text, time: t } };
     }
-    case 'pushkey': return { type: 'pushkey', key: PUSH.publicKey() };
+    case 'pushkey': return { type: 'pushkey', key: PUSH.publicKey(), why: PUSH.reason() };
     case 'pushsub': { // simpan langganan push perangkat ini untuk akunku
       const ep = String(d.endpoint || ''), k1 = String(d.p256dh || ''), k2 = String(d.auth || '');
       if (!/^https:\/\//.test(ep) || ep.length > 1000 || !k1 || !k2 || k1.length > 200 || k2.length > 100) return { type: 'noop' };
